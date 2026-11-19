@@ -1,0 +1,29 @@
+# Senha do Wi-Fi: nunca vai para o repositório (use secrets.h.exemplo como modelo)
+firmware/**/secrets.h
+
+# Fotos e vídeos das demos (pesados; ficam só na máquina de cada um)
+midia/
+
+# Modelos de IA (grandes; baixe com celular/baixar_modelos.sh e docs/)
+*.onnx
+*.gguf
+celular/modelos_oww/
+
+# Áudios de teste tirados dos vídeos (dá para gerar de novo a partir de midia/)
+celular/audios_teste/neg_video*.wav
+
+# App Android: arquivos gerados no build
+app_android/.gradle/
+app_android/build/
+app_android/app/build/
+app_android/local.properties
+app_android/.idea/
+app_android/.kotlin/
+app_android/.llama.cpp/
+app_android/app/src/main/jniLibs/
+*.apk
+
+# Python e sistema
+__pycache__/
+*.pyc
+.DS_Store

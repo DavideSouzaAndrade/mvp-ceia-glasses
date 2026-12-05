@@ -27,3 +27,7 @@ app_android/app/src/main/jniLibs/
 __pycache__/
 *.pyc
 .DS_Store
+
+# Relatório: arquivos gerados por relatorio/construir.sh (o PDF final fica versionado)
+relatorio/relatorio.html
+relatorio/grafico_threads.svg

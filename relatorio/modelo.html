@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Óculos HUD de baixo custo com ESP32 — relatório técnico</title>
+<style>
+  @page { size: A4; margin: 22mm 20mm 22mm 20mm;
+          @bottom-center { content: counter(page); font: 9pt "Segoe UI", sans-serif; color: #666; } }
+  html { font-family: Georgia, "Times New Roman", serif; font-size: 10.5pt; line-height: 1.42; color: #1b1b1b; }
+  body { margin: 0; }
+  h1, h2, h3, .sans { font-family: "Segoe UI", Calibri, Arial, sans-serif; }
+  h1.titulo { font-size: 20pt; line-height: 1.2; margin: 0 0 4pt; }
+  .subtitulo { font: 11pt "Segoe UI", sans-serif; color: #444; margin: 0 0 8pt; }
+  .autoria { font: 9.5pt "Segoe UI", sans-serif; color: #444; border-top: 1px solid #bbb; border-bottom: 1px solid #bbb; padding: 6pt 0; margin: 8pt 0 12pt; }
+  h2 { font-size: 13.5pt; margin: 18pt 0 5pt; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12pt 0 3pt; page-break-after: avoid; }
+  p { margin: 0 0 6pt; text-align: justify; hyphens: auto; }
+  ul, ol { margin: 0 0 6pt; padding-left: 18pt; }
+  li { margin-bottom: 2pt; }
+  .resumo { background: #f4f6f8; padding: 8pt 11pt; border-left: 3px solid #2b6cb0; margin-bottom: 8pt; }
+  .resumo p { margin-bottom: 4pt; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 3pt; font: 8.8pt/1.3 "Segoe UI", Calibri, sans-serif; page-break-inside: avoid; }
+  th, td { border: 1px solid #c8c8c8; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  th { background: #eceff3; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  caption { font: 9pt "Segoe UI", sans-serif; text-align: left; padding-bottom: 3pt; caption-side: top; color: #222; }
+  figure { margin: 8pt 0; page-break-inside: avoid; text-align: center; }
+  figure svg { max-width: 100%; height: auto; }
+  figcaption { font: 9pt "Segoe UI", sans-serif; color: #333; text-align: left; margin-top: 3pt; }
+  .nota { font: 8.8pt "Segoe UI", sans-serif; color: #444; margin: 2pt 0 8pt; }
+  code { font: 9pt Consolas, "Courier New", monospace; background: #f1f1f1; padding: 0 2pt; }
+  .ok { color: #1c6b34; font-weight: 600; } .parc { color: #8a5a00; font-weight: 600; } .pend { color: #a12b2b; font-weight: 600; }
+  ol.refs { font-size: 9.2pt; padding-left: 20pt; } ol.refs li { text-align: left; margin-bottom: 3pt; word-break: break-word; }
+  .caixa { border: 1px solid #c8c8c8; padding: 6pt 9pt; margin: 6pt 0 8pt; background: #fafafa; font-size: 9.8pt; }
+</style>
+</head>
+<body>
+
+<h1 class="titulo">Óculos HUD de baixo custo com ESP32: display transparente, óptica simples e assistente de voz que roda no celular</h1>
+<p class="subtitulo">Relatório técnico — Disciplina de Internet das Coisas</p>
+<div class="autoria">Integrantes: [preencher com os nomes do grupo] &nbsp;·&nbsp; Dezembro de 2026<br>
+Código-fonte: repositório <code>mvp-ceia-glasses</code> (firmware, app Android, protótipo em Python e documentos de teste). Os resultados aqui refletem os registros do repositório até 19/11/2026.</div>
+
+<div class="resumo">
+<p><b>Resumo.</b> Este relatório descreve um óculos inteligente com HUD (head-up display) de código aberto e baixo custo, montado com peças de varejo. Um ESP32-WROVER com microfone I²S (INMP441), sensor DHT11 e OLED transparente de 1,51" (SSD1309) funciona como cliente fino: envia o áudio por Wi-Fi e exibe texto. Toda a inteligência roda num celular Android (Galaxy S25+) usado como "puck" de computação, sem internet: palavra de ativação "hey jarvis" (openWakeWord), fim de fala (Silero VAD), transcrição (Parakeet TDT 0,6B v3) e resposta de um modelo de linguagem de 1,5 bilhão de parâmetros (Qwen2.5-1.5B no llama.cpp). Uma lente convergente e um combinador de acrílico a 45° devem levar a imagem ao olho. Com o celular de tela apagada, transcrição mais resposta levaram em média 1,66 s (4 perguntas); com a tela acesa, cerca de 0,4 s. A wake word acordou com 5 de 5 vozes sintéticas em inglês e não disparou em 4 minutos de conversa em português, mas não acordou com a pronúncia portuguesa de "Jarvis" (0 de 6). A óptica, a bateria e a latência ponta a ponta com os óculos montados ainda não foram validadas.</p>
+<p><b>Palavras-chave:</b> óculos inteligentes; HUD; ESP32; IoT; edge AI; assistente de voz; código aberto.</p>
+</div>
+
+<h2>1. Cenário e relevância</h2>
+<p>Óculos com display já são produto de consumo, mas continuam caros. O Meta Ray-Ban Display, lançado em setembro de 2025, custa US$ 799 (com a pulseira de controle) e tem um display na lente direita [1]. O Frame, da Brilliant Labs, é aberto e custa US$ 349, mas seu assistente depende de modelos na nuvem [2]. Do lado barato, o OpenGlass transforma óculos comuns em óculos inteligentes por menos de US$ 25 em componentes, porém sem display [3]. Falta, portanto, um exemplo reproduzível que una display no campo de visão, voz e IA processadas localmente e peças de varejo.</p>
+<p>A IoT e a edge AI tornaram isso viável. Microcontroladores como o ESP32 trazem Wi-Fi e Bluetooth. Modelos de linguagem pequenos (a família Qwen2.5 inclui versões de 0,5 a 72 bilhões de parâmetros [4]) e reconhecedores de fala de 600 milhões de parâmetros com suporte a 25 idiomas, entre eles o português [5], já rodam num celular atual. O tema é relevante por quatro motivos:</p>
+<ul>
+<li><b>Acesso:</b> um módulo de óculos de poucas centenas de reais permite uso em ensino e pesquisa.</li>
+<li><b>Privacidade:</b> a voz é processada no aparelho do usuário e não vai para servidores de terceiros (ver limites na seção 6.2).</li>
+<li><b>Acessibilidade (hipótese):</b> legendas e lembretes no campo de visão podem ajudar quem tem dificuldade auditiva ou de memória. Este trabalho não testou isso com usuários.</li>
+<li><b>Formação em IoT:</b> o projeto cobre sensor, display, áudio digital, rede sem fio, energia e óptica.</li>
+</ul>
+<h3>1.1 Objetivo e contribuições</h3>
+<p>O objetivo é provar, com peças de varejo, uma cadeia completa de voz até o display de um óculos: <i>falar, transcrever, responder e mostrar na lente</i>, com a IA local. As contribuições são: (i) a arquitetura "óculos fino + celular como puck", com um protocolo TCP simples entre os dois; (ii) um app Android que reúne wake word, VAD, transcrição e LLM num só serviço; (iii) medições de desempenho no celular, incluindo o efeito da tela apagada; (iv) o registro dos problemas de hardware e software encontrados e como foram resolvidos.</p>
+
+<h2>2. Problema</h2>
+<p>O usuário precisa de informação pontual (uma resposta, uma leitura de sensor, um lembrete) sem tirar o celular do bolso nem os olhos da tarefa, sem depender de internet e sem enviar a própria voz a terceiros. As soluções comerciais que se aproximam disso custam centenas de dólares e processam a voz na nuvem.</p>
+<p>O desafio técnico tem quatro partes. Um óculos impõe limites duros de peso, tamanho e energia. Um microcontrolador não roda um modelo de linguagem de 1,5 bilhão de parâmetros. Um display a 2–3 cm do olho fica fora de foco, porque o olho adulto não focaliza tão perto. E a ativação por voz exige escutar o tempo todo, o que o ESP32 não consegue fazer sozinho com um detector de wake word moderno.</p>
+<table>
+<caption><b>Tabela 1.</b> Requisitos do protótipo e critério de verificação. Os limiares marcados com * foram adotados neste relatório; a coluna de situação resume a seção 5.</caption>
+<tr><th>Req.</th><th>Requisito</th><th>Critério de verificação</th><th>Situação</th></tr>
+<tr><td>R1</td><td>Custo baixo, peças de varejo</td><td>Lista de materiais completa, em reais, comparada ao preço dos óculos comerciais</td><td><span class="parc">Parcial</span> (R$ 177,00 comprados; faltam itens)</td></tr>
+<tr><td>R2</td><td>Texto legível sobreposto à visão, num olho</td><td>Teste de foco e de legibilidade com a óptica montada</td><td><span class="pend">Pendente</span></td></tr>
+<tr><td>R3</td><td>Interação por voz sem as mãos, com botão como plano B</td><td>Acerto da wake word e taxa de disparos falsos</td><td><span class="parc">Parcial</span> (testado com áudio gravado e voz via cabo; firmware não testado na placa)</td></tr>
+<tr><td>R4</td><td>IA local, sem envio de áudio à nuvem</td><td>Todos os modelos no celular; nenhum tráfego para a internet</td><td><span class="ok">Atendido</span> por construção</td></tr>
+<tr><td>R5</td><td>Resposta em tempo de conversa</td><td>Fim da fala até a resposta pronta ≤ 3 s*</td><td><span class="ok">Atendido</span> no celular (0,4 a 2,3 s); ponta a ponta com os óculos não medido</td></tr>
+<tr><td>R6</td><td>Bateria recarregável com proteção</td><td>Autonomia medida em horas*</td><td><span class="pend">Pendente</span></td></tr>
+<tr><td>R7</td><td>Hardware e software reproduzíveis</td><td>Código no repositório; passos de montagem documentados</td><td><span class="parc">Parcial</span> (modelos fora do repo; um deles é de uso não comercial)</td></tr>
+</table>
+
+<h2>3. Solução desenvolvida</h2>
+<h3>3.1 Arquitetura</h3>
+<p>O sistema tem dois módulos. O <b>óculos</b> só capta e exibe: o ESP32 envia o áudio do microfone, a temperatura e o estado do botão, e mostra no OLED o que o celular devolve. O <b>celular</b> faz todo o trabalho pesado dentro de um app Android, num serviço em primeiro plano. A ideia segue o conceito de <i>compute puck</i> dos óculos comerciais: o que esquenta e gasta bateria sai do rosto.</p>
+<figure>
+<svg viewBox="0 0 700 250" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif" role="img" aria-label="Arquitetura: óculos com ESP32 ligados por Wi-Fi ao app no celular com wake word, VAD, STT e LLM">
+  <defs><marker id="s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#444"/></marker></defs>
+  <rect x="8" y="14" width="190" height="222" rx="8" fill="#eef3fa" stroke="#2b6cb0"/>
+  <text x="103" y="34" text-anchor="middle" font-size="13" font-weight="600">ÓCULOS (ESP32-WROVER)</text>
+  <g font-size="11.5" fill="#222">
+    <rect x="22" y="46" width="162" height="34" rx="4" fill="#fff" stroke="#9db7d6"/><text x="103" y="60" text-anchor="middle">Microfone INMP441</text><text x="103" y="74" text-anchor="middle" font-size="10" fill="#555">I²S, 16 kHz, PCM16</text>
+    <rect x="22" y="88" width="162" height="34" rx="4" fill="#fff" stroke="#9db7d6"/><text x="103" y="102" text-anchor="middle">Botão BOOT e DHT11</text><text x="103" y="116" text-anchor="middle" font-size="10" fill="#555">push-to-talk, temperatura/umidade</text>
+    <rect x="22" y="130" width="162" height="34" rx="4" fill="#fff" stroke="#9db7d6"/><text x="103" y="144" text-anchor="middle">OLED transparente</text><text x="103" y="158" text-anchor="middle" font-size="10" fill="#555">SSD1309 128×64, I²C</text>
+    <rect x="22" y="172" width="162" height="50" rx="4" fill="#fff" stroke="#9db7d6"/><text x="103" y="188" text-anchor="middle">Lente + combinador</text><text x="103" y="202" text-anchor="middle" font-size="10" fill="#555">imagem virtual no campo</text><text x="103" y="214" text-anchor="middle" font-size="10" fill="#555">de visão (em montagem)</text>
+  </g>
+  <rect x="300" y="14" width="392" height="222" rx="8" fill="#fbf3e8" stroke="#dd8a2e"/>
+  <text x="496" y="34" text-anchor="middle" font-size="13" font-weight="600">CELULAR (app "Óculos IA", Galaxy S25+)</text>
+  <g font-size="11.5" fill="#222">
+    <rect x="316" y="46" width="170" height="34" rx="4" fill="#fff" stroke="#e0b277"/><text x="401" y="60" text-anchor="middle">Wake word "hey jarvis"</text><text x="401" y="74" text-anchor="middle" font-size="10" fill="#555">openWakeWord (ONNX)</text>
+    <rect x="506" y="46" width="170" height="34" rx="4" fill="#fff" stroke="#e0b277"/><text x="591" y="60" text-anchor="middle">Fim da fala</text><text x="591" y="74" text-anchor="middle" font-size="10" fill="#555">Silero VAD, 0,8 s de silêncio</text>
+    <rect x="506" y="100" width="170" height="34" rx="4" fill="#fff" stroke="#e0b277"/><text x="591" y="114" text-anchor="middle">Fala para texto</text><text x="591" y="128" text-anchor="middle" font-size="10" fill="#555">Parakeet TDT 0,6B v3 (ONNX)</text>
+    <rect x="506" y="154" width="170" height="34" rx="4" fill="#fff" stroke="#e0b277"/><text x="591" y="168" text-anchor="middle">Resposta</text><text x="591" y="182" text-anchor="middle" font-size="10" fill="#555">Qwen2.5-1.5B, llama.cpp</text>
+    <rect x="316" y="154" width="170" height="34" rx="4" fill="#fff" stroke="#e0b277"/><text x="401" y="168" text-anchor="middle">Contexto do sensor</text><text x="401" y="182" text-anchor="middle" font-size="10" fill="#555">temperatura e umidade no prompt</text>
+    <rect x="316" y="200" width="360" height="26" rx="4" fill="#fff" stroke="#e0b277"/><text x="496" y="217" text-anchor="middle" font-size="10.5" fill="#444">Serviço em primeiro plano · wake lock · llama-server só em 127.0.0.1:8080</text>
+  </g>
+  <g stroke="#444" stroke-width="1.4" fill="none" marker-end="url(#s)">
+    <path d="M198 63 H300" /><path d="M300 110 H198" /><path d="M486 63 H506"/><path d="M591 80 V100"/><path d="M591 134 V154"/><path d="M486 171 H506" marker-start="none"/>
+  </g>
+  <g font-size="10" fill="#333" text-anchor="middle">
+    <text x="249" y="50">áudio, botão e</text><text x="249" y="61">sensor (A, B, S)</text><text x="249" y="98">estado e resposta</text><text x="249" y="109">(E, R)</text><text x="249" y="130" fill="#666">TCP :5001</text><text x="249" y="141" fill="#666">pelo hotspot</text>
+  </g>
+</svg>
+<figcaption><b>Figura 1.</b> Arquitetura do sistema. O celular é o ponto de acesso (hotspot) e o servidor; os óculos conectam no gateway.</figcaption>
+</figure>
+
+<h3>3.2 Módulo dos óculos</h3>
+<table>
+<caption><b>Tabela 2.</b> Componentes do óculos e ligações.</caption>
+<tr><th>Bloco</th><th>Componente</th><th>Função / pinos</th></tr>
+<tr><td>Controle</td><td>ESP32-WROVER (Freenove), com PSRAM</td><td>Lê microfone e sensor, comanda o display, fala com o celular por Wi-Fi</td></tr>
+<tr><td>Display</td><td>OLED transparente Waveshare 1,51", 128×64, SSD1309, I²C (endereço 0x3C)</td><td>Texto monocromático. SDA GPIO 13, SCL GPIO 14, RST GPIO 33</td></tr>
+<tr><td>Áudio</td><td>Microfone digital INMP441 (I²S)</td><td>SCK GPIO 15, WS GPIO 2, SD GPIO 32; L/R no GND (canal esquerdo)</td></tr>
+<tr><td>Interação</td><td>Botão BOOT (GPIO 0); botão DS-316 previsto para a armação</td><td>Push-to-talk como plano B da voz</td></tr>
+<tr><td>Sensor</td><td>DHT11</td><td>Temperatura e umidade; GPIO 4; leitura a cada 3 s</td></tr>
+<tr><td>Energia</td><td>LiPo 3,7 V 750 mAh + TP4056 com proteção + step-up XL6009 (5,0 V) + chave KCD1-101</td><td>Alimentação portátil e recarga por USB-C</td></tr>
+</table>
+
+<h3>3.3 Firmware</h3>
+<p>O firmware <code>oculos_stream</code> (Arduino, core ESP32 3.x) divide o trabalho em duas tarefas. A de áudio roda no núcleo 1, com prioridade acima do <code>loop</code>, para que tela e Wi-Fi nunca cortem o som. Ela lê o I²S em 32 bits, desloca 15 bits (ganho de 2×; com 4× a voz saturava), aplica um filtro passa-altas de um polo (<i>y[n] = x[n] − x[n−1] + 0,995·y[n−1]</i>) para remover o nível DC do microfone e entrega blocos de 512 amostras (32 ms) numa fila de 16 posições, cerca de 0,5 s de folga. O <code>loop</code> envia os blocos por TCP, lê as respostas, trata o botão com <i>debounce</i> de 20 ms e envia a leitura do DHT11 a cada 3 s. O Wi-Fi fica com <code>setSleep(false)</code> para não atrasar o áudio, e o endereço do celular é o do gateway, porque o IP do hotspot muda a cada vez que ele é religado.</p>
+<p>No display, o texto é quebrado em linhas de até 128 px de largura (fonte 6×10), seis linhas por página; respostas longas trocam de página a cada 3 s e a tela volta ao estado de espera após 20 s.</p>
+
+<h3>3.4 Protocolo entre óculos e celular</h3>
+<p>Cada mensagem tem 1 byte de tipo, 2 bytes de tamanho (big-endian) e o conteúdo. O áudio PCM16 mono a 16 kHz ocupa 32 KB/s (256 kbit/s), pouco para um hotspot. O mesmo protocolo é usado pelo firmware, pelo simulador em Python e pelo app, o que permitiu testar o celular sem os óculos.</p>
+<table>
+<caption><b>Tabela 3.</b> Mensagens do protocolo (porta TCP 5001).</caption>
+<tr><th>Tipo</th><th>Sentido</th><th>Conteúdo</th></tr>
+<tr><td>A</td><td>óculos → celular</td><td>Bloco de áudio PCM16, 512 amostras (32 ms)</td></tr>
+<tr><td>B</td><td>óculos → celular</td><td>Botão apertado ("1") ou solto ("0")</td></tr>
+<tr><td>S</td><td>óculos → celular</td><td>Sensor, por exemplo "22.0;60" (°C; %)</td></tr>
+<tr><td>E</td><td>celular → óculos</td><td>Estado: "ouvindo", "pensando" ou "pronto"</td></tr>
+<tr><td>R</td><td>celular → óculos</td><td>Texto da resposta</td></tr>
+</table>
+
+<h3>3.5 App Android</h3>
+<p>O app (Kotlin, ONNX Runtime para Android) mantém um serviço em primeiro plano do tipo <code>connectedDevice</code>, com <i>wake lock</i> parcial. O usuário precisa liberar o app da otimização de bateria, para o wake lock valer no modo Doze. O fluxo de uma pergunta é:</p>
+<ol>
+<li>O openWakeWord (mel-espectrograma, embeddings e o modelo <code>hey_jarvis</code>) pontua cada bloco. Nota ≥ 0,5 acorda o sistema. O app guarda os últimos 2 s de áudio, para o caso de a pergunta vir na mesma frase da wake word.</li>
+<li>O Silero VAD detecta o fim da fala: 0,8 s de silêncio, ou no máximo 8 s de comando. Sem fala depois da wake word, o sistema volta a esperar após 4 s.</li>
+<li>O Parakeet transcreve. Se o áudio for quase mudo (pico abaixo de 300 em 32768), o app não transcreve, porque o modelo inventaria texto. O "hey jarvis" que sobra no início da transcrição é removido.</li>
+<li>Se a pergunta fala de temperatura, calor, frio, umidade ou clima, o app junta ao prompt a última leitura do DHT11 (válida por 30 s).</li>
+<li>O Qwen2.5-1.5B (quantizado em Q4_K_M, contexto de 2048 tokens, temperatura 0,3, no máximo 60 tokens) responde em até duas frases, sempre em português. O llama-server, compilado com o NDK e levado no APK como <code>libllama_server.so</code>, roda como processo filho e escuta só em 127.0.0.1.</li>
+</ol>
+
+<h3>3.6 Sistema óptico: lente e combinador</h3>
+<p>A óptica resolve o foco. A lente fica entre o display e o olho, com o display <i>um pouco dentro</i> da distância focal. Pela equação da lente fina, 1/f = 1/d + 1/v, com d &lt; f a imagem é <b>virtual</b>, ampliada e mais distante que o display, e o olho a focaliza relaxado. A ampliação é M = f/(f − d). Um combinador (lâmina de acrílico ou película de vidro a 45°, conceito descrito em [11]) reflete parte da luz do display para o olho e deixa passar a luz do ambiente. Assim o display pode ficar na haste, fora da linha de visão.</p>
+<figure>
+<svg viewBox="0 -24 700 274" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif" role="img" aria-label="Esquema óptico: display, lente, combinador a 45 graus e olho">
+  <defs><marker id="o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c05621"/></marker></defs>
+  <rect x="318" y="14" width="64" height="12" fill="#2b6cb0"/><text x="392" y="25" font-size="11.5" fill="#222">display (a distância d da lente)</text>
+  <path d="M350 26 V62" stroke="#c05621" stroke-width="1.6" marker-end="url(#o)"/>
+  <ellipse cx="350" cy="84" rx="30" ry="9" fill="#dbeafe" stroke="#2b6cb0" stroke-width="1.5"/><text x="392" y="88" font-size="11.5" fill="#222">lente convergente (f)</text>
+  <path d="M350 94 V142" stroke="#c05621" stroke-width="1.6"/>
+  <line x1="318" y1="174" x2="382" y2="110" stroke="#2f855a" stroke-width="4"/><text x="166" y="128" font-size="11.5" fill="#222">combinador de acrílico a 45°</text>
+  <path d="M350 142 H560" stroke="#c05621" stroke-width="1.6" marker-end="url(#o)"/>
+  <path d="M60 192 H470" stroke="#777" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#o)"/>
+  <text x="62" y="212" font-size="11.5" fill="#444">luz do ambiente (atravessa o combinador)</text>
+  <circle cx="590" cy="152" r="17" fill="#fff" stroke="#222" stroke-width="1.6"/><circle cx="596" cy="152" r="6" fill="#222"/><text x="590" y="186" text-anchor="middle" font-size="11.5">olho</text>
+  <path d="M350 14 V-14" stroke="#999" stroke-width="1" stroke-dasharray="3 3"/><text x="362" y="-8" font-size="10.5" fill="#666">imagem virtual (v &gt; d), mais longe que o display; fora de escala</text>
+</svg>
+<figcaption><b>Figura 2.</b> Esquema óptico (fora de escala). A luz do display passa pela lente e é refletida pelo combinador até o olho; a luz do ambiente atravessa o combinador.</figcaption>
+</figure>
+<p>A sensibilidade da montagem é alta. Com f = 40 mm, valor típico de lentes de óculos VR para celular, a posição do display define a distância aparente da imagem (Tabela 4). Um ajuste de 1 mm leva a imagem de 36 cm para 76 cm, e o foco relaxado (cerca de 1 m) exige d ≈ 38,5 mm. A estrutura precisa, portanto, de um ajuste fino do display (por exemplo, parafuso micrométrico ou espaçadores) e o teste de foco deve varrer d entre 0,75·f e 0,97·f da lente escolhida. A faixa de 2,5 a 4,5 cm usada no plano original só vale para lentes com f maior que d; com f = 25 mm, parte dela produziria imagem real, inútil para o olho.</p>
+<table>
+<caption><b>Tabela 4.</b> Imagem virtual para f = 40 mm (modelo de lente fina; valores teóricos, não medidos).</caption>
+<tr><th class="n">d (mm)</th><th class="n">v: distância da imagem (mm)</th><th class="n">M: ampliação</th></tr>
+<tr><td class="n">30</td><td class="n">120</td><td class="n">4×</td></tr>
+<tr><td class="n">32</td><td class="n">160</td><td class="n">5×</td></tr>
+<tr><td class="n">35</td><td class="n">280</td><td class="n">8×</td></tr>
+<tr><td class="n">36</td><td class="n">360</td><td class="n">10×</td></tr>
+<tr><td class="n">38</td><td class="n">760</td><td class="n">20×</td></tr>
+<tr><td class="n">38,5</td><td class="n">≈ 1000</td><td class="n">≈ 26×</td></tr>
+</table>
+<p>Quanto ao brilho: o acrílico (n ≈ 1,49) reflete cerca de 5% da luz do display a 45° (a média entre as polarizações s, 9,0%, e p, 0,8%, pela fórmula de Fresnel), e a segunda face gera uma imagem fantasma de brilho semelhante. O texto percebido tem, portanto, algo como 5% da luminância do display, o que explica a queda de contraste em ambientes claros. A legibilidade ao ar livre só pode ser decidida medindo.</p>
+
+<h3>3.7 Energia</h3>
+<p>A cadeia é: LiPo 3,7 V → TP4056 com proteção → chave → step-up XL6009 ajustado para 5,0 V → pino de 5 V da placa. A LiPo não pode ir direto no pino de 5 V, daí o conversor elevador. O XL6009 foi projetado para entrada a partir de cerca de 5 V; com a LiPo ele opera, mas pode desligar quando a bateria cai abaixo de ~3,5 V, o que encurta a autonomia útil. Esse é um ponto de projeto a rever (um conversor com entrada mínima mais baixa). Ainda não há medição de corrente, então a autonomia é desconhecida: o consumo provavelmente é maior que na versão com botão, porque o ESP32 mantém o Wi-Fi sempre ativo, sem economia de energia, para transmitir áudio contínuo.</p>
+
+<h3>3.8 Prompt do sensor</h3>
+<p>Na primeira versão, o prompt entregava ao Qwen a temperatura e deixava o modelo concluir. Em 10 perguntas de sim ou não, ele errou 6: dizia "está quente" a 12, 18 e 24 °C e "fria" a 29,3 °C. A versão atual calcula a sensação (frio, fresco, agradável, quente, muito quente) e entrega ao modelo as frases prontas, por exemplo "Não, não está calor, 18,0 °C." ou "Sim, está calor, 31,5 °C.". O modelo passa a ser um redator de respostas já decididas. A palavra "abafado" ainda recebe sempre "não".</p>
+
+<h2>4. Etapas, técnicas e ferramentas</h2>
+<h3>4.1 Etapas</h3>
+<p>O desenvolvimento foi incremental: cada módulo foi validado isolado na protoboard antes de ser integrado ao seguinte. O plano inicial era um roadmap em três etapas (teleprompter, seta de navegação, IA conversacional) com um ESP32-C3, alimentação por USB-C e voz processada num servidor. Na prática, o grupo trocou a placa por um ESP32-WROVER, incluiu bateria e moveu a IA primeiro para um notebook e depois para o celular.</p>
+<table>
+<caption><b>Tabela 5.</b> Etapas do desenvolvimento.</caption>
+<tr><th>Etapa</th><th>O que foi feito</th><th>Resultado e problemas</th></tr>
+<tr><td>1. Roadmap</td><td>Dimensionamento em três etapas (ESP32-C3, OLED transparente, microfone I²S) e estimativa de custo de R$ 136–141 para as três</td><td>Base do escopo. Placa e alimentação mudaram depois</td></tr>
+<tr><td>2. Sensor</td><td>Leitura do DHT11 pelo ESP32</td><td>Falhou por fiação (TIMEOUT) e depois por checksum; corrigido refazendo a ligação e ajustando a temporização do protocolo de um fio</td></tr>
+<tr><td>3. Display</td><td>OLED SSD1309 com U8g2; testes de rotação (retrato e paisagem) e fontes de 4×6 px a 50 px de altura</td><td>Em SPI, o upload falhava (RST ligado ao EN) e o painel esquentava e derrubava a tensão. Migrado para I²C, painel opera frio</td></tr>
+<tr><td>4. Microfone e voz com notebook como puck</td><td>INMP441 por I²S, WAV por HTTP, whisper.cpp [12] e Qwen2.5-1.5B no notebook</td><td>Ciclo pergunta → texto → resposta → display funcionou na bancada. Um dos microfones estava danificado, diagnosticado com fonte limitada a 30 mA</td></tr>
+<tr><td>5. Puck no celular (02/11/2026)</td><td>llama-server no Termux do S25+, testes de threads e de rede pelo hotspot</td><td>Em segundo plano a geração caía a 0,3 tok/s; com o Termux na tela, 36 tok/s (mediana, 5 threads)</td></tr>
+<tr><td>6. Wake word e VAD (19/11/2026)</td><td>openWakeWord e Silero VAD em Python (Mac e Termux); novo protocolo de áudio contínuo e simulador dos óculos</td><td>Boa detecção em inglês, falha com a pronúncia portuguesa de "Jarvis"</td></tr>
+<tr><td>7. App Android (19/11/2026)</td><td>Serviço em primeiro plano com wake word, VAD, Parakeet e llama-server embutido</td><td>Mesmos resultados do Python. Com a tela apagada, o Android restringe o app a 4 núcleos; ajustado para 4 threads</td></tr>
+<tr><td>8. Óptica e montagem (em curso)</td><td>Teste de foco da lente, ângulo do combinador, fixação na haste, medição de bateria</td><td>Pendente</td></tr>
+</table>
+
+<h3>4.2 Técnicas</h3>
+<ul>
+<li><b>Validação módulo a módulo.</b> Isolar cada peça permitiu separar defeito de hardware (microfone danificado, cabo flat da câmera rompido) de erro de código.</li>
+<li><b>Diagnóstico com fonte limitada.</b> Módulos suspeitos eram alimentados pela fonte de bancada a 3,3 V e 30 mA, sem risco para a ESP32.</li>
+<li><b>Simulação dos óculos.</b> <code>oculos_simulado.py</code> usa o microfone ou arquivos WAV e fala o mesmo protocolo. Foi gerado um conjunto de 31 arquivos de teste com vozes sintéticas de sistema (inglês e português) e fluxos de conversa.</li>
+<li><b>Medição em log.</b> Os tempos de STT e de LLM saem do próprio app e do campo <code>timings</code> da API do llama-server (a mesma medida do log do servidor).</li>
+<li><b>Testes de decisão.</b> Número de threads e prompt do sensor foram escolhidos comparando alternativas em perguntas repetidas.</li>
+</ul>
+
+<h3>4.3 Ferramentas</h3>
+<table>
+<caption><b>Tabela 6.</b> Ferramentas e bibliotecas.</caption>
+<tr><th>Categoria</th><th>Ferramenta</th><th>Uso</th></tr>
+<tr><td>Firmware</td><td>Arduino IDE, core ESP32 3.x (Espressif) [6]; U8g2 [7]; ESP_I2S; DHTesp</td><td>Programação da ESP32-WROVER, display, áudio e sensor</td></tr>
+<tr><td>App</td><td>Android Studio, Kotlin, Gradle, NDK 29, ONNX Runtime Android</td><td>Serviço, modelos ONNX, compilação do llama-server</td></tr>
+<tr><td>IA local</td><td>llama.cpp [8]; Qwen2.5-1.5B-Instruct Q4_K_M [4]; Parakeet TDT 0,6B v3 [5]; openWakeWord [9]; Silero VAD [10]</td><td>Resposta, transcrição, wake word e fim de fala</td></tr>
+<tr><td>Protótipo</td><td>Python (numpy, onnxruntime), Termux, adb</td><td>Ponte, simulador dos óculos e testes dos modelos</td></tr>
+<tr><td>Bancada</td><td>Multímetro, fonte de bancada, ferro de solda</td><td>Medição de tensão e continuidade, corrente limitada, solda</td></tr>
+</table>
+
+<h2>5. Resultados</h2>
+<p class="nota">Cada medida indica onde foi feita. A maioria vem do celular com áudio gravado ou com voz entrando por cabo; <b>não há medição de latência ou de acerto com a voz captada pelo microfone dos óculos</b>, porque o firmware de áudio contínuo havia sido apenas compilado (74% da flash) e ainda não testado na placa quando os registros foram fechados.</p>
+
+<h3>5.1 Estado dos módulos</h3>
+<table>
+<caption><b>Tabela 7.</b> Estado de cada módulo.</caption>
+<tr><th>Módulo</th><th>Estado</th><th>Evidência</th></tr>
+<tr><td>DHT11 no display</td><td class="ok">Funcionando</td><td>Temperatura e umidade exibidas no OLED</td></tr>
+<tr><td>OLED transparente (I²C)</td><td class="ok">Funcionando</td><td>Texto legível em retrato e paisagem; painel opera frio</td></tr>
+<tr><td>Microfone INMP441</td><td class="ok">Funcionando</td><td>Sinal limpo no canal esquerdo após o filtro DC</td></tr>
+<tr><td>Voz com puck (versão notebook, botão)</td><td class="ok">Funcionando</td><td>Ciclo completo na bancada, sem medição de tempo</td></tr>
+<tr><td>Voz com puck (versão celular, wake word)</td><td class="parc">Parcial</td><td>Celular validado (seções 5.2 a 5.4); firmware de streaming compilado, sem teste na placa</td></tr>
+<tr><td>Alimentação por bateria</td><td class="pend">Pendente</td><td>Componentes comprados; falta soldar e ajustar o XL6009 em 5,0 V; autonomia não medida</td></tr>
+<tr><td>Óptica (lente + acrílico)</td><td class="pend">Pendente</td><td>Em aquisição; teste de foco não feito</td></tr>
+<tr><td>Montagem na armação</td><td class="pend">Pendente</td><td>Depende da óptica</td></tr>
+</table>
+
+<h3>5.2 Velocidade do LLM no celular</h3>
+<p>O S25+ (SM-S936B, 11,4 GB de RAM, Android 17) rodou o Qwen2.5-1.5B Q4_K_M (1,12 GB) com contexto de 2048 tokens. A leitura do prompt ficou entre 40 e 78 tok/s. Todas as rodadas geraram 200 tokens.</p>
+<table>
+<caption><b>Tabela 8.</b> Geração por número de threads, no Termux com a tela acesa (cinco rodadas por linha, exceto 4 threads com duas).</caption>
+<tr><th>Threads</th><th>Rodadas (tok/s)</th><th class="n">Mediana</th><th>Temperatura / status térmico</th></tr>
+<tr><td>4</td><td>34,5; 32,0</td><td class="n">~33</td><td>não medido</td></tr>
+<tr><td><b>5</b></td><td>40,1; 37,2; 26,2; 36,2; 32,0</td><td class="n"><b>36,2</b></td><td>36 °C / 0</td></tr>
+<tr><td>6</td><td>42,1; 39,0; 31,1; 28,1; 26,4</td><td class="n">31,1</td><td>39,5 °C / 1 (limitação leve)</td></tr>
+</table>
+<p>Com 6 threads o início é mais rápido, mas a velocidade cai a cada rodada e o sistema chegou a limitar por temperatura; 5 threads foi o mais rápido de forma sustentada. A variação entre rodadas é grande (26 a 40 tok/s com 5 threads), então diferenças de poucos tok/s entre as linhas não são conclusivas.</p>
+
+<h3>5.3 O efeito da tela e do segundo plano</h3>
+<p>O resultado mais importante para o projeto é que o Android restringe o app fora da tela. Pela rede do hotspot, o mesmo pedido levou 0,87 e 0,62 s (48,6 e 45,6 tok/s) com o Termux na tela, e 76,6 s (0,3 tok/s) em segundo plano: o sistema o coloca no grupo "background", com 4 dos 8 núcleos (0–1 e 4–5) e baixa prioridade. Com o <i>app</i> em serviço em primeiro plano e a tela apagada, a Samsung o mantém no cpuset "moderate", também com 4 núcleos. Nesse caso, 5 threads fizeram as threads do llama.cpp esperarem umas pelas outras e o LLM levou cerca de 30 s. O padrão do app ficou em 4 threads. Isso confirma que a ideia do "celular no bolso, tela trancada" depende de configurar bem o serviço, o wake lock e a isenção de bateria.</p>
+
+<h3>5.4 Latência do pipeline</h3>
+<p>Com a tela acesa e os modelos já carregados, o STT levou 150–180 ms e o LLM 0,2–0,7 s, e do fim do silêncio até a resposta passaram cerca de 0,4 s. A primeira chamada levou cerca de 2,7 s. Num teste com voz real entrando por cabo no S25+, o STT levou 230–520 ms e o LLM 0,9–1,4 s (versão em Python, Termux). Com a tela apagada, foram testadas 4 perguntas por configuração (Figura 3).</p>
+<figure>
+{{GRAFICO}}
+<figcaption><b>Figura 3.</b> STT + LLM por pergunta (P1 a P4), com a tela apagada, para o llama-server com 4 e com 3 threads. O número sobre a barra é o total em segundos. Médias: 1,66 s (4 threads) e 1,78 s (3 threads).</figcaption>
+</figure>
+<p>Os tempos acima começam depois que o sistema decide que a fala acabou. Para quem fala, a espera total inclui os 0,8 s de silêncio exigidos pelo VAD mais o trânsito pelo Wi-Fi e o desenho no display: uma estimativa de 1,2 s com a tela acesa, não medida diretamente. Com 4 amostras por configuração e dispersão alta (de 0,84 a cerca de 3 s), a diferença entre 4 e 3 threads não é conclusiva; o app ficou com 4.</p>
+
+<h3>5.5 Wake word e VAD</h3>
+<table>
+<caption><b>Tabela 9.</b> Resultados da wake word. As "vozes" são vozes sintéticas de sistema, não pessoas.</caption>
+<tr><th>Teste</th><th>Resultado</th></tr>
+<tr><td>"Hey Jarvis" em inglês, 5 vozes sintéticas</td><td>5 de 5; notas de 0,92 a 0,999; detecção ~60 ms depois do fim da palavra</td></tr>
+<tr><td>Disparos falsos: 4 min de conversa em português (vídeos da demo)</td><td>Nenhum; nota máxima 0,13</td></tr>
+<tr><td>"Jarvis" com o J do português, 6 vozes pt-BR</td><td>0 de 6</td></tr>
+<tr><td>Grafia "Djárvis" / "Rêi Djárvis", 4 vozes cada</td><td>2 de 4 / 2 de 4</td></tr>
+<tr><td>Voz real (microfone do MacBook → cabo → S25+)</td><td>"Hey Jarvis": nota 0,91; "Ei, Jarvis": 0,57, perto do limiar de 0,5</td></tr>
+<tr><td>Custo de CPU (Mac e S25+)</td><td>Wake word: 14–15 ms por segundo de áudio; VAD: 2,5–3 ms</td></tr>
+<tr><td>Fluxo completo (áudio gravado)</td><td>Comando direto, com pausa depois da wake word e com conversa antes saíram com a transcrição certa; "Hey Jarvis" sem pergunta voltou a esperar após 4 s</td></tr>
+</table>
+<p>O modelo <code>hey_jarvis</code> foi treinado com vozes em inglês, e a pronúncia portuguesa do J não o acorda. A taxa de acerto com pessoas reais ainda é desconhecida: o log só mostra as detecções, não as tentativas que falharam. O plano de validação (seção 7) fixa 20 tentativas por pessoa, com meta de pelo menos 18 acertos, e no máximo um disparo falso em 30 minutos.</p>
+
+<h3>5.6 Qualidade das respostas</h3>
+<p>No prompt do sensor, a versão atual acertou todas as perguntas de quente, frio, temperatura e clima entre 12 e 35 °C. Esse ganho vem em parte do desenho, já que as respostas decisivas são escritas pelo código (seção 3.8). Perguntas abertas ficam por conta do modelo de 1,5 bilhão de parâmetros, que erra: disse que o ESP32 é RISC-V, quando o ESP32 original usa Xtensa. Não há um conjunto de perguntas abertas com taxa de acerto medida.</p>
+
+<h3>5.7 Problemas encontrados e soluções</h3>
+<table>
+<caption><b>Tabela 10.</b> Problemas, causas e soluções.</caption>
+<tr><th>Problema</th><th>Causa identificada</th><th>Solução</th></tr>
+<tr><td>DHT11 sem leitura (TIMEOUT, depois checksum)</td><td>Fiação e temporização do protocolo</td><td>Refazer a ligação; ajustar o tempo de leitura</td></tr>
+<tr><td>Falha no upload com o OLED em SPI</td><td>Pino RST do display ligado ao EN da placa</td><td>Desligar o RST do EN e usar um GPIO</td></tr>
+<tr><td>Painel aquecendo e derrubando a tensão em SPI</td><td>Configuração de ligação</td><td>Migrar para I²C; painel opera frio, com menos fios</td></tr>
+<tr><td>Microfone sem dados</td><td>Um dos módulos estava danificado; em outra leitura, todas as palavras vinham como FFFFFFFF (fiação)</td><td>Diagnóstico com fonte limitada e troca pelo segundo módulo</td></tr>
+<tr><td>Câmera não reconhecida (erro 0x106)</td><td>Cabo flat rompido</td><td>Câmera de reposição fica para trabalho futuro</td></tr>
+<tr><td>Voz saturando</td><td>Ganho de 4× (deslocamento de 14 bits)</td><td>Ganho de 2× (15 bits)</td></tr>
+<tr><td>Placa não liga com o GPIO 12 usado</td><td>Pino de configuração de boot do ESP32</td><td>Sensor movido para o GPIO 4</td></tr>
+<tr><td>Servidor sem rede com o app fechado</td><td>O Android bloqueia a rede, até o 127.0.0.1, de app que não está aberto</td><td>Serviço em primeiro plano com wake lock</td></tr>
+<tr><td>LLM de 30 s com a tela apagada</td><td>5 threads em 4 núcleos disponíveis</td><td>4 threads por padrão</td></tr>
+<tr><td>Texto inventado em áudio mudo</td><td>O STT transcreve ruído como fala</td><td>Filtro de pico abaixo de 300 não transcreve</td></tr>
+<tr><td>Transcrição às vezes em espanhol</td><td>Comportamento do Parakeet multilíngue</td><td>Prompt exige português do Brasil; palavras do sensor aceitam grafias em espanhol</td></tr>
+<tr><td>Sensor respondia errado</td><td>Modelo pequeno interpreta mal números</td><td>Respostas prontas no prompt (seção 3.8)</td></tr>
+</table>
+
+<h3>5.8 Custo</h3>
+<table>
+<caption><b>Tabela 11.</b> Lista de materiais do módulo dos óculos.</caption>
+<tr><th>Item</th><th class="n">Valor (R$)</th><th>Observação</th></tr>
+<tr><td>OLED transparente Waveshare 1,51"</td><td class="n">87,00</td><td>comprado</td></tr>
+<tr><td>Bateria LiPo 3,7 V 750 mAh (9×25×45 mm)</td><td class="n">71,43</td><td>comprado</td></tr>
+<tr><td>Step-up XL6009</td><td class="n">14,19</td><td>comprado</td></tr>
+<tr><td>Botão DS-316</td><td class="n">2,95</td><td>comprado</td></tr>
+<tr><td>Chave KCD1-101</td><td class="n">1,43</td><td>comprado</td></tr>
+<tr><td><b>Subtotal comprado</b></td><td class="n"><b>177,00</b></td><td>soma dos cinco itens acima</td></tr>
+<tr><td>ESP32-WROVER, DHT11, microfone INMP441</td><td class="n">—</td><td>de kits que o grupo já tinha; preço de mercado não levantado (a estimativa do roadmap para o microfone era R$ 15–20)</td></tr>
+<tr><td>Módulo TP4056 com proteção</td><td class="n">—</td><td>valor ainda não registrado</td></tr>
+<tr><td>Lente (óculos VR ou lupa 10×) e combinador</td><td class="n">—</td><td>em aquisição</td></tr>
+<tr><td>Celular com Android (puck)</td><td class="n">—</td><td>equipamento existente: Galaxy S25+</td></tr>
+</table>
+<p>O roadmap estimava R$ 136–141 para as três etapas, mas com alimentação por USB-C. O subtotal real já passa disso, em grande parte por causa da bateria e do display. Para uma ordem de grandeza, a US$ 1 = R$ 5,00 (câmbio apenas ilustrativo), o Meta Ray-Ban Display custaria cerca de R$ 4.000 e o Frame cerca de R$ 1.750. Mesmo somando os itens que faltam, o módulo dos óculos tende a custar uma fração disso. Duas ressalvas: o preço exclui o celular, e o desempenho exige um celular de alto desempenho, o que muda o sentido de "baixo custo" para quem não tem um.</p>
+
+<h2>6. Discussão</h2>
+<h3>6.1 O que funcionou e o que não</h3>
+<ul>
+<li><b>Processamento fora do rosto.</b> O ESP32 não teria memória para um LLM. Deslocar a IA para o celular manteve o óculos leve e simples. Trocar o notebook pelo celular tornou o conjunto portátil e deixou o tempo de resposta de ~0,4 s (tela acesa) a ~1,7 s (tela apagada).</li>
+<li><b>I²C no display.</b> Resolveu o aquecimento e reduziu a fiação, o que importa numa haste.</li>
+<li><b>Protocolo único.</b> Usar o mesmo protocolo no firmware, no simulador e no app permitiu testar todo o celular sem os óculos. O custo é que o teste ponta a ponta com a placa ficou para o fim.</li>
+<li><b>Mesmo Android que ajuda atrapalha.</b> A gestão de energia do sistema foi a maior fonte de lentidão, não o modelo. Os números da seção 5.3 mostram quanto.</li>
+</ul>
+<h3>6.2 Privacidade e segurança</h3>
+<p>"Sem nuvem" não é o mesmo que "privado". Três pontos precisam de atenção:</p>
+<ul>
+<li><b>Escuta contínua.</b> No modo wake word, o microfone dos óculos transmite áudio o tempo todo ao celular, inclusive o de pessoas ao redor. O app mantém um buffer dos últimos 2 s para a detecção, e a pessoa ao lado não consentiu em ser captada.</li>
+<li><b>Rede.</b> O áudio segue em TCP puro, sem autenticação nem criptografia, pela porta 5001 do hotspot. Quem estiver na mesma rede pode se conectar. Na versão Termux, o llama-server ficava sem senha e aberto no hotspot (a opção <code>--api-key</code> estava pendente); no app, ele escuta só em 127.0.0.1.</li>
+<li><b>Licenças.</b> Os modelos prontos do openWakeWord, entre eles o "hey jarvis", são CC BY-NC-SA 4.0, de uso não comercial [9]. Isso serve ao trabalho acadêmico, mas um produto precisaria treinar um modelo próprio. Por isso nenhum modelo vai para o repositório.</li>
+</ul>
+<h3>6.3 Ameaças à validade</h3>
+<ul>
+<li>As amostras são pequenas (4 perguntas por configuração de threads, 4 a 6 vozes sintéticas, 1 voz real) e não há intervalo de confiança.</li>
+<li>Vozes sintéticas de sistema não representam pessoas diferentes, sotaques ou ruído de ambiente.</li>
+<li>Há um único celular e um único estado térmico e de bateria; os resultados não se generalizam a outros aparelhos.</li>
+<li>Os tempos do app não incluem Wi-Fi, desenho no display nem os 0,8 s do VAD.</li>
+<li>O prompt do sensor foi ajustado com as mesmas perguntas usadas para validá-lo.</li>
+<li>Nenhum teste foi feito com usuários, portanto a utilidade para acessibilidade continua uma hipótese.</li>
+</ul>
+<h3>6.4 Limitações do produto</h3>
+<ul>
+<li>Display monocromático de 128×64 pixels, num só olho: cabe pouco texto por tela.</li>
+<li>Dependência do celular por perto, ligado e com o hotspot ativo.</li>
+<li>O modelo de 1,5 bilhão de parâmetros responde bem a perguntas curtas e erra mais nas complexas que modelos maiores na nuvem.</li>
+<li>O combinador reflete só parte da luz (seção 3.6), e a bateria de 9 mm de espessura precisa ficar na haste ou atrás da orelha, o que afeta peso e equilíbrio.</li>
+<li>A wake word depende de sotaque; sem treinamento próprio, o usuário precisa dizer "Djárvis".</li>
+</ul>
+
+<h2>7. Conclusão e trabalhos futuros</h2>
+<p>O grupo construiu e testou os módulos de um óculos HUD de baixo custo e uma cadeia de voz local completa no celular: wake word, fim de fala, transcrição e resposta, com 0,4 s a 2,3 s entre o fim do silêncio e a resposta. A arquitetura "óculos fino + celular como puck" mostrou-se viável e o repositório documenta os problemas encontrados. O que falta para chamar o conjunto de óculos funcional é a óptica, a bateria e o teste do firmware de áudio contínuo na placa. Enquanto isso, o resultado é um protótipo de bancada.</p>
+<table>
+<caption><b>Tabela 12.</b> Plano de validação restante. * Critério adotado neste relatório.</caption>
+<tr><th>Teste</th><th>Como</th><th>Meta</th></tr>
+<tr><td>Firmware de streaming na placa</td><td>Gravar <code>oculos_stream</code>, conectar ao app, falar com o microfone dos óculos</td><td>Ciclo completo sem o simulador</td></tr>
+<tr><td>Acerto da wake word</td><td>20 tentativas por pessoa, várias pessoas, ambiente com ruído</td><td>≥ 18 acertos por pessoa</td></tr>
+<tr><td>Disparos falsos</td><td>30 min de conversa ou vídeo sem dizer "jarvis"</td><td>≤ 1</td></tr>
+<tr><td>Latência ponta a ponta</td><td>Da fala até o texto na lente, medida com vídeo; comparar com o botão</td><td>≤ 3 s*</td></tr>
+<tr><td>Óptica</td><td>Varrer d entre 0,75·f e 0,97·f; avaliar foco e legibilidade em ambiente claro e escuro</td><td>Texto de 6 linhas legível</td></tr>
+<tr><td>Bateria</td><td>Medir a corrente com o Wi-Fi ativo e transmitindo; descarregar até o corte do XL6009</td><td>Autonomia em horas</td></tr>
+<tr><td>Uso no bolso</td><td>30 min com a tela trancada: latência, % de bateria por hora, temperatura, sobrevivência do serviço</td><td>Serviço estável</td></tr>
+</table>
+<p>Como trabalhos futuros: câmera OV2640 para descrever cena e ler texto, com um modelo de visão pequeno no celular; treino de uma wake word própria com vozes em português; autenticação e criptografia do canal (por exemplo, TLS com chave pré-compartilhada); um VAD simples no ESP32 para só transmitir quando houver som, reduzindo energia e exposição de áudio; troca do XL6009 por um conversor adequado à LiPo; controle por gestos; gabinete impresso em 3D e uma placa menor (XIAO ESP32-S3 Sense), com microfone e câmera embutidos.</p>
+
+<h2>Referências</h2>
+<ol class="refs">
+<li>ENGADGET. <i>Meta Ray-Ban Display glasses offer an AR display for $799</i>. 2025. Disponível em: engadget.com/wearables/meta-ray-ban-display-glasses-offer-an-ar-display-for-799-002921925.html.</li>
+<li>BRILLIANT LABS. <i>Frame</i>. Disponível em: brilliant.xyz/products/frame; cobertura de lançamento em 9to5google.com/2024/02/08/brilliant-labs-frame-glasses-ai/ (fev. 2024).</li>
+<li>BASED HARDWARE. <i>OpenGlass: turn any glasses into hackable smart glasses</i>. Disponível em: github.com/BasedHardware/OpenGlass.</li>
+<li>QWEN TEAM. <i>Qwen2.5 Technical Report</i>. arXiv:2412.15115, 2024. Modelo: huggingface.co/Qwen/Qwen2.5-1.5B-Instruct.</li>
+<li>SEKOYAN, M. et al. <i>Canary-1B-v2 &amp; Parakeet-TDT-0.6B-v3</i>. arXiv:2509.14128, 2025. Modelo: huggingface.co/nvidia/parakeet-tdt-0.6b-v3.</li>
+<li>ESPRESSIF. <i>Arduino core for the ESP32</i>. Disponível em: github.com/espressif/arduino-esp32.</li>
+<li>KRAUS, O. <i>U8g2: library for monochrome displays</i>. Disponível em: github.com/olikraus/u8g2.</li>
+<li>GGML. <i>llama.cpp</i>. Disponível em: github.com/ggml-org/llama.cpp.</li>
+<li>SCRIPKA, D. <i>openWakeWord</i>. Disponível em: github.com/dscripka/openWakeWord; modelos e licença CC BY-NC-SA 4.0 em huggingface.co/davidscripka/openwakeword.</li>
+<li>SILERO TEAM. <i>Silero VAD: pre-trained enterprise-grade voice activity detector</i>. Disponível em: github.com/snakers4/silero-vad.</li>
+<li>KRESS, B. C. <i>Optical Architectures for Augmented-, Virtual-, and Mixed-Reality Headsets</i>. Bellingham: SPIE Press, 2020. DOI: 10.1117/3.2559304.</li>
+<li>RADFORD, A. et al. <i>Robust Speech Recognition via Large-Scale Weak Supervision</i> (Whisper). arXiv:2212.04356, 2022. Usado na versão com notebook como puck.</li>
+</ol>
+
+
+</body>
+</html>
